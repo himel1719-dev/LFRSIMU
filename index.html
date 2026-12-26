@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LFR code simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5c61'/%3E%3Cpath d='M16 32V20q0-6 6-6h10' stroke='%23fff' stroke-width='5' fill='none'/%3E%3Ccircle cx='16' cy='19' r='5' fill='%23ff5a1f'/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Paste your line follower robot code, watch it drive a track in the browser, see which line makes it fail, and fix it automatically.">
+<meta property="og:title" content="LFR code simulator">
+<meta property="og:description" content="Test and fix line follower robot code in the browser. Arduino, ESP32 and STM32 BluePill.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1a1b);--pane:light-dark(#eef3f2,#142728);--ink:light-dark(#101818,#eaf2f1);--mut:light-dark(#4c5c5c,#9db3b2);--rule:light-dark(#cfdad9,#2a4142);--floor:light-dark(#0b5c61,#07383b);--on:#fff;--go:#ff5a1f;--goink:#1a0a03;--bad:light-dark(#c3260c,#ff8a6b);--warn:light-dark(#8a5a00,#f0bd55);--ok:light-dark(#0b6b4a,#5fd6a5);--hl:light-dark(#ffe1d3,#5a2a15)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,system-ui,sans-serif;line-height:1.1}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:0 14px;font-weight:600;cursor:pointer}
+button[aria-pressed=true]{background:var(--floor);color:var(--on);border-color:var(--floor)}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+select,input[type=number]{min-height:44px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+[hidden]{display:none!important}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.note{color:var(--mut);font-size:15px;max-width:62ch}
+section h2{font-size:22px;margin:22px 0 8px}#panes>section>h2:first-of-type{margin-top:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+#arena{background:var(--floor);color:var(--on);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto auto;padding:10px 16px 8px;gap:8px}
+#top{display:flex;align-items:center;gap:12px;min-height:38px}#arena{min-height:0}#sinfo{white-space:nowrap}#top h1{white-space:nowrap;font-size:24px;font-weight:700}#state{margin-left:auto;font-weight:600;text-align:right;font-size:15px;line-height:1.2}
+#cv{width:100%;height:clamp(170px,29vh,440px);display:block;border-radius:6px;touch-action:none}
+#cps{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none}#cps::-webkit-scrollbar{display:none}#cps button{flex:none;min-width:36px;min-height:40px;padding:0 9px;background:transparent;color:#fff;border-color:rgb(255 255 255/.45)}#cps button[aria-pressed=true]{background:var(--go);color:var(--goink);border-color:var(--go)}
+#bar{display:flex;gap:8px;align-items:center}
+#bar button{background:transparent;color:var(--on);border-color:rgb(255 255 255/.45);padding:0 12px}#bar button[aria-pressed=true]{background:#fff;color:#0b3f43}
+#bar #run{background:var(--go);color:var(--goink);border-color:var(--go);font:700 18px "Barlow Semi Condensed",sans-serif;padding:0 20px}
+#seek{flex:1;accent-color:var(--go);height:44px;margin:0}
+#live{display:flex;gap:14px;align-items:center;font-size:14px;min-height:30px}
+#dots{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;max-width:760px}
+#dots i{position:relative;display:grid;place-items:center;height:34px;border-radius:5px;background:#fff;color:#0b3f43;font:600 14px/1 Barlow,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#dots i.on{background:#101818;color:#fff;box-shadow:inset 0 -5px 0 var(--go)}
+.pwm{display:flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pwm b{display:inline-block;min-width:38px;text-align:right}
+#cl{margin-left:auto;overflow:hidden;text-overflow:ellipsis;min-height:30px;padding:0 10px;font-size:14px;background:rgb(255 255 255/.16);color:#fff;border:0;white-space:nowrap}
+#work{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+#tabs{display:flex;border-bottom:1px solid var(--rule);background:var(--bg)}
+#tabs button{font-size:15px;flex:1 1 auto;border:0;border-radius:0;background:none;color:var(--mut);padding:0 4px;border-bottom:3px solid transparent;min-height:46px}
+#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--go)}
+#tabs sup{background:var(--go);color:var(--goink);border-radius:9px;padding:1px 6px;font-size:13px;margin-left:4px;line-height:1;vertical-align:2px}
+#panes>section{height:100%;overflow:auto;padding:14px 16px 32px}
+@media(max-width:899px){body.typing #cv,body.typing #live,body.typing #dots,body.typing #cps,body.typing #bar{display:none}}
+@media(min-width:900px){#app{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1.25fr) minmax(380px,1fr)}#arena{padding:16px 20px}#cv{height:100%}#top h1{font-size:32px}}
+</style>
+<div id="app">
+<div id="arena">
+  <div id="top"><h1>LFR simulator</h1><div id="state" role="status">Starting…</div></div>
+  <canvas id="cv" aria-label="Track and robot"></canvas>
+  <div id="cps" role="group" aria-label="Start from"></div>
+  <div id="bar"><button id="run">Run</button><button id="play" aria-label="Play or pause">❚❚</button><input id="seek" type="range" min="0" max="100" value="0" aria-label="Time"><button id="rate" aria-label="Speed">1×</button><button id="zoom" aria-pressed="false">Zoom</button></div>
+  <div id="dots" role="img" aria-label="Sensor array, left to right"></div>
+  <div id="live"><span id="sinfo"></span><span class="pwm">L<b id="pl">0</b></span><span class="pwm">R<b id="pr">0</b></span><button id="cl">line –</button></div>
+</div>
+<div id="work">
+  <div id="tabs" role="tablist"><button role="tab" data-t="manual">Manual</button><button role="tab" data-t="code">Code</button><button role="tab" data-t="robot">Robot</button><button role="tab" data-t="track">Track</button><button role="tab" data-t="bugs">Bugs<sup id="nb" hidden></sup></button><button role="tab" data-t="graph">Graph</button></div>
+  <div id="panes">
+<style>
+#manual h2{margin-top:26px}#manual p,#manual li{max-width:64ch}#manual ol,#manual ul{margin:6px 0 0;padding-left:22px}#manual li{margin:5px 0}
+.st{display:grid;gap:10px;counter-reset:s}.st>div{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 12px;align-items:start}.st>div::before{content:counter(s);grid-row:1/4;display:grid;place-items:center;height:44px;border-radius:50%;background:var(--floor);color:#fff;font:700 22px "Barlow Semi Condensed",sans-serif}.st h3{font-size:20px;padding-top:4px}.st button{justify-self:start;margin-top:4px}
+dl{margin:6px 0 0;display:grid;grid-template-columns:minmax(70px,30%) minmax(0,1fr);gap:8px 14px;max-width:70ch}dt{font-weight:600}dd{margin:0}dt{overflow-wrap:anywhere}
+</style>
+<section id="manual" role="tabpanel" hidden>
+  <h2>How to run it</h2>
+  <div class="st">
+    <div><h3>Add your code</h3><p>In the Code tab press "New code" and paste the full code, or use "Open file". A 14-sensor STM32 example is already loaded, so you can press Run right away.</p><button data-go="code">Code tab</button></div>
+    <div><h3>Check the robot</h3><p>The robot is built from the pins in your code. Check the sensors, motor pins and driver, then enter your battery, motor RPM, wheel and sensor sizes.</p><button data-go="robot">Robot tab</button></div>
+    <div><h3>Choose a track</h3><p>Pick a ready track, upload a photo, or draw one. Set the line width correctly.</p><button data-go="track">Track tab</button></div>
+    <div><h3>Press Run</h3><p>The robot drives the track, and the result appears at the top.</p></div>
+    <div><h3>Read the bugs</h3><p>The Bugs tab shows where it failed, when, which line caused it and what to change. "Watch that moment" plays it in slow motion.</p><button data-go="bugs">Bugs tab</button></div>
+    <div><h3>Press Auto fix</h3><p>The simulator changes the code, tests every change, and keeps only the ones that help. Then press "Copy the fixed code" and paste it into the Arduino IDE. "Undo" brings your old code back.</p></div>
+    <div><h3>Run the 42 tests</h3><p>One good run proves little. This test in the Bugs tab changes the battery, light, grip and start. It catches faults that only appear sometimes.</p></div>
+  </div>
+  <h2>Start from any point</h2>
+  <ul><li><b>Pick the robot up:</b> drag it on the track and drop it. It snaps to the nearest line, facing the way the track runs.</li><li><b>Checkpoints:</b> press 1, 2, 3… under the track, or tap the number on the track.</li><li><b>+ Add:</b> saves the robot's current spot as a new checkpoint. Pause a replay anywhere and press it to restart from there.</li><li><b>Turn around:</b> faces the robot the other way. <b>Start</b> takes it back to the beginning.</li><li>Then press Run. The 42 tests and Auto fix also use this spot.</li></ul>
+  <h2>What is on the screen</h2>
+  <dl><dt>Track</dt><dd>Replay of the run. The orange bar is where it started. A red X is where it lost the line.</dd><dt>❚❚ / ▶</dt><dd>Pause and play.</dd><dt>Slider</dt><dd>Jump to any moment.</dd><dt>1×</dt><dd>Speed: 1×, 3× or ¼× (slow motion).</dd><dt>Zoom</dt><dd>Follow the robot up close.</dd><dt>0 1 2 3…</dt><dd>The sensor array, left to right. A black cell means that sensor sees black. 3/14 means 3 of 14 see black.</dd><dt>L / R</dt><dd>Left and right motor PWM, from −255 to 255.</dd><dt>line 454</dt><dd>The code line that set the motors at this moment. Tap it to open the code there.</dd></dl>
+  <h2>Try different values</h2>
+  <p>Speed, Kp, Kd and similar values appear above the code with − and + buttons. Each press changes the code and runs it again. If your code has modes, change the active mode first, then its values.</p>
+  <h2>Your own track</h2>
+  <ul><li>Take the photo from straight above, with the whole track in view and little shadow.</li><li>To draw, use "Straight line" or "Draw by finger". Then press "Add finish box" and tap where it ends. Press "Add inverse area" and drag from corner to corner for a black mat section.</li><li>Finally press "Set start", press on the start point and drag the way the robot should go.</li></ul>
+  <h2>Code with a menu or buttons</h2>
+  <p>The simulator presses START or ENTER by itself. To calibrate first or open another mode, tap the buttons in order under "Button presses" in the Robot tab. The robot is put back on the start before each press. OLED text is not shown, but the time it takes is counted.</p>
+  <h2>If something is wrong</h2>
+  <dl><dt>Code is cut short</dt><dd>The Code tab shows how many lines loaded. Compare it with your real code. If it is short, copy it all again or open the file.</dd><dt>Error on line X</dt><dd>That line turns red. Fix it first, or press Auto fix.</dd><dt>Too few sensors</dt><dd>Only sensors the code reads are counted. Check the list in the Robot tab.</dd><dt>Drives backward</dt><dd>In the Robot tab, reverse a motor or swap left and right.</dd><dt>Does not match the real robot</dt><dd>Measure the RPM, battery, line width, sensor gap and arc again.</dd></dl>
+  <h2>What is not simulated</h2>
+  <p>Encoders, obstacle sensors, loose wires, damaged sensors and bad battery connections. The BluePill flash is treated as empty, so the default values in the code are used. If your robot has values saved from its menu, enter them here yourself.</p>
+</section>
+<style>
+.err{background:var(--hl);border-radius:8px;padding:12px 14px;margin:10px 0}.err b{display:block}
+#code{display:flex;flex-direction:column;gap:10px;padding-bottom:16px!important}
+#ed{flex:1 1 300px;min-height:260px;overflow:auto;border:1px solid var(--rule);border-radius:8px;background:var(--pane);font:14px/22px "JetBrains Mono",ui-monospace,monospace}
+#edin{position:relative;display:flex;min-width:100%;width:max-content}
+#gut{position:sticky;left:0;z-index:2;background:var(--pane);color:var(--mut);text-align:right;padding:8px 8px 8px 10px;white-space:pre;border-right:1px solid var(--rule);user-select:none;min-width:46px}
+#gut b{display:block;font-weight:400}#gut b.bad{background:var(--bad);color:var(--bg);font-weight:600;border-radius:3px;margin-right:-4px;padding-right:4px}#gut b.warn{color:var(--warn);font-weight:600}
+#src{position:relative;z-index:1;border:0;outline:0;background:transparent;resize:none;padding:8px 14px;font:inherit;white-space:pre;overflow:hidden;tab-size:2;display:block;min-width:300px;flex:1}
+@media(pointer:coarse){#ed{font-size:16px;line-height:24px}}
+#hl{position:absolute;left:0;right:0;background:var(--hl);display:none}
+#tune{flex:none;display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.tn{flex:none;display:flex;align-items:center;border:1px solid var(--rule);border-radius:8px;font-size:15px}.tn button{border:0;padding:0;width:40px;font-size:20px;background:none}.tn span{padding:0 2px;white-space:nowrap}
+</style>
+<section id="code" role="tabpanel">
+  <div class="row"><button id="paste">New code</button><label class="fb"><input id="ino" type="file" hidden><span>Open file</span></label><button class="fixb go" style="margin:0">Auto fix</button><select id="sample" style="flex:1 1 110px" aria-label="Sample code"><option value="">Sample…</option></select></div>
+  <p class="note" id="cinfo"></p>
+  <div id="cerr" class="err" hidden></div>
+  <div id="tune" aria-label="Tune values"></div>
+  <div id="ed"><div id="edin"><div id="hl"></div><div id="gut" aria-hidden="true"></div><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Arduino code"></textarea></div></div>
+</section>
+<style>
+.fb span{display:inline-flex;align-items:center;min-height:44px;border:1px solid var(--rule);border-radius:8px;padding:0 14px;font-weight:600;cursor:pointer}
+#rb{width:100%;max-width:560px;display:block;margin:0 auto}
+.tg{display:grid;gap:8px}.tg label{display:flex;gap:12px;align-items:center;min-height:44px}.tg input{width:22px;height:22px;accent-color:var(--floor);flex:none}
+.sl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 24px}
+.sl label{display:grid;grid-template-columns:1fr auto;font-size:15px}.sl b{font-variant-numeric:tabular-nums}.sl input{grid-column:1/-1;width:100%;height:36px;accent-color:var(--floor);margin:0}
+.mp{display:grid;grid-template-columns:auto repeat(3,1fr);gap:8px;align-items:center;font-size:15px}.mp select{width:100%;padding:0 4px}
+</style>
+<section id="robot" role="tabpanel" hidden>
+  <h2 id="rh">Robot built from your code</h2><p class="note" id="rn"></p>
+  <svg id="rb" viewBox="0 0 560 400" role="img" aria-label="Top view of the robot"></svg>
+  <h2>Wiring</h2>
+  <div class="tg"><label><input type="checkbox" id="w-pol"><span>Sensors give HIGH (or a large value) on black</span></label><label><input type="checkbox" id="w-rev"><span>Sensor order is reversed (right to left)</span></label><label><input type="checkbox" id="w-sw"><span>Left and right motors are swapped</span></label><label><input type="checkbox" id="w-li"><span>Left motor runs backward</span></label><label><input type="checkbox" id="w-ri"><span>Right motor runs backward</span></label></div>
+  <div class="mp" id="mp"></div>
+  <div class="row" style="margin-top:10px"><button id="refit">Detect the wiring again</button><select id="board" aria-label="Board"><option value="auto">Board: auto</option><option value="uno">Uno</option><option value="nano">Nano</option><option value="mega">Mega</option><option value="esp32">ESP32</option><option value="bluepill">STM32 BluePill</option></select><select id="driver" aria-label="Motor driver"><option>L298N</option><option>TB6612</option><option>L293D</option><option>DRV8833</option><option>BTS7960</option></select></div>
+  <div id="bsec"><h2>Button presses</h2><p class="note">If the code has a menu or start button, the simulator presses START or ENTER by itself. To open another menu, tap the buttons below in the order they should be pressed.</p><div class="row" id="blist" style="margin-top:8px"></div><p id="bseq" style="margin:8px 0 0;font-weight:600"></p></div>
+  <h2>Your robot's sizes</h2><p class="note">Measure your robot and enter it here. The closer this is, the closer the result is to the real robot.</p>
+  <div class="sl" id="sl"></div>
+</section>
+<style>
+#pre{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+#pre button{padding:6px;display:grid;gap:4px;font-size:14px;line-height:1.2;height:auto}#pre svg{width:100%;background:#fff;border-radius:4px;display:block}
+</style>
+<section id="track" role="tabpanel" hidden>
+  <h2>Your track</h2>
+  <div class="row"><label class="fb"><input id="img" type="file" accept="image/*" hidden><span>Upload a photo</span></label><button id="dfree" aria-pressed="false">Draw by finger</button><button id="dline" aria-pressed="false">Straight line</button><button id="dend" aria-pressed="false">Add finish box</button><button id="dinv" aria-pressed="false">Add inverse area</button><button id="undo">Undo</button><button id="clr">Clear all</button></div>
+  <p class="note" id="tn" style="margin-top:8px">A photo taken from straight above works best. The line is found automatically.</p>
+  <h2>Start and checkpoints</h2>
+  <p class="note" style="margin-bottom:8px">Drag the robot on the track to put it anywhere, or tap a numbered checkpoint. Then press Run.</p>
+  <div class="row"><button id="setst" aria-pressed="false">Set start</button><button id="flip">Reverse direction</button><button id="cpauto">Place checkpoints for me</button><button id="cpdel">Remove checkpoints</button></div>
+  <h2>Line</h2>
+  <div class="row"><label class="row">Width (mm) <input type="number" id="lw" min="8" max="60" value="20" style="width:88px"></label><button id="invb" aria-pressed="false">White line on black mat</button></div>
+  <h2>Ready tracks</h2><div id="pre"></div>
+</section>
+<style>
+.go{background:var(--go);color:var(--goink);border-color:var(--go);font:700 18px "Barlow Semi Condensed",sans-serif;padding:0 20px;margin-bottom:14px}#fbox{background:var(--pane);border-radius:8px;padding:14px;margin-bottom:14px}#fbox h3{font-size:22px}#fbox ul{margin:6px 0;padding-left:20px}#fbox p{margin-top:6px}#fbox summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}.hl{font-weight:600;font-size:15px}.df{overflow-x:auto;font:13px/1.5 "JetBrains Mono",monospace;background:var(--bg);border-radius:6px;padding:8px 0;margin:4px 0 12px}.df del,.df ins{display:block;width:max-content;min-width:100%;padding:0 10px;text-decoration:none;white-space:pre}.df del{background:var(--hl)}.df del::before{content:"− "}.df ins{background:light-dark(#d9efe6,#123c30)}.df ins::before{content:"+ "}
+#verdict{font:700 30px/1.1 "Barlow Semi Condensed",sans-serif}
+.f{border-top:1px solid var(--rule);padding:14px 0}.f h3{font-size:19px;font-weight:700;margin-bottom:4px}.f.bad h3{color:var(--bad)}.f.warn h3{color:var(--warn)}
+.f p{white-space:pre-line;max-width:66ch}.f pre{margin:8px 0 0;background:var(--pane);border-radius:8px;padding:10px 12px;white-space:pre-wrap;font:14px/1.5 "JetBrains Mono",monospace}
+.f button{min-height:36px;margin:0 8px 6px 0;padding:0 12px;font-size:15px}
+#grid{display:grid;gap:10px;margin-top:12px}.g{display:grid;grid-template-columns:78px repeat(6,1fr);gap:3px;align-items:center;font-size:14px}
+.g button{min-height:44px;padding:0 1px;font-size:13px;line-height:1.1;font-weight:500;border-color:transparent;background:var(--pane);overflow:hidden}
+.g button.y{background:var(--floor);color:#fff}.g button.n{background:var(--go);color:var(--goink);font-weight:600}
+</style>
+<section id="bugs" role="tabpanel" hidden>
+  <div id="fbox" hidden><h3 id="fst" role="status"></h3><div id="fres"></div></div>
+  <button class="fixb go">Auto fix</button>
+  <p id="verdict">Press Run first</p><p class="note" id="vsub"></p>
+  <div id="flist" style="margin-top:12px"></div>
+  <h2>When does it work, when does it fail</h2>
+  <p class="note">Runs 42 times with a different battery, light, motor strength, start position and grip. An orange cell is a failure: tap it to watch that run.</p>
+  <button id="sweep" style="margin-top:8px">Run the 42 tests</button>
+  <p id="gsum" style="margin-top:10px;font-weight:600"></p><div id="grid"></div>
+</section>
+<style>
+#gp svg{width:100%;height:150px;display:block;background:var(--pane);border-radius:8px;touch-action:pan-y;cursor:pointer}#gp h3{font-size:16px;margin:14px 0 4px;display:flex;justify-content:space-between;gap:8px}
+#ser{background:var(--pane);border-radius:8px;padding:10px 12px;max-height:240px;overflow:auto;font:14px/1.5 "JetBrains Mono",monospace;white-space:pre-wrap;margin:0}
+#vars{display:flex;flex-wrap:wrap;gap:6px}#vars button{min-height:38px;padding:0 10px;font-size:14px}
+</style>
+<section id="graph" role="tabpanel" hidden>
+  <h2>Watch variables</h2><div id="vars"></div><div id="gp"></div>
+  <h2>Serial monitor</h2><pre id="ser"></pre>
+</section>
+  </div>
+</div>
+</div>
+<script src="engine.js"></script>
+<script src="sim.js"></script>
+<script src="samples.js"></script>
+<script src="worker.js"></script>
+<script src="fix.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
